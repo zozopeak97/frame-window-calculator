@@ -1,11 +1,19 @@
 'use strict';
-// Browser smoke tests (Node 22+). Install Chromium once, then run:
+// Browser smoke tests (Node 22+). Run these from the repo root:
 //   npm install --no-save --no-package-lock playwright@1.66.1
 //   npx playwright install chromium
 //   node --test browser-smoke.spec.cjs
-// Optional: set PLAYWRIGHT_CHROMIUM_EXECUTABLE to use installed Chrome/Chromium.
-// On branches without drop-frame.html only the main calculator runs.
-// بالعربي: ثبّت Playwright وChromium بالأوامر فوق، ثم شغّل اختبار المتصفح.
+// No server to start: the test opens and closes a local-only server.
+// If Chromium reports missing Linux libraries, see Playwright's install-deps command.
+// To reuse installed Chrome/Chromium, set PLAYWRIGHT_CHROMIUM_EXECUTABLE
+// to the full path of its executable instead of running playwright install.
+// Drop-frame tests are skipped on branches without drop-frame.html.
+// For the unit tests only, run node --test (no Playwright needed).
+//
+// بالعربي: من مجلد المشروع، شغّل أوامر التثبيت والاختبار الثلاثة فوق.
+// الاختبار بيشغّل سيرفر محلّي وبيسكّره لحاله. إذا صفحة drop-frame.html
+// مش موجودة بهالفرع، اختبارات Drop-frame بتنترك. لاختبارات الحساب فقط،
+// شغّل node --test بدون تثبيت Playwright.
 
 const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
@@ -131,6 +139,36 @@ for (const [rate, lastLabel, dayFrames, seconds] of [
       await page.getByRole('button', { name: 'Load minute-boundary example' }).click();
       await expectText(count, '4');
       assert.equal(await first.getAttribute('aria-invalid'), null);
+    });
+  });
+}
+
+for (const [rate, firstLabel, validOut] of [
+  ['29', '00:00:59;29', '00:01:00;02'],
+  ['59', '00:00:59;59', '00:01:00;04'],
+]) {
+  test(`drop-frame ${rate}: reject a skipped OUT label and recover after correction`, {
+    skip: hasDropFrame ? false : 'drop-frame.html is not part of this checkout',
+  }, async () => {
+    await withPage({ width: 390, height: 844 }, async page => {
+      await page.goto(`${origin}/drop-frame.html`);
+      await page.getByLabel('Broadcast rate').selectOption(rate);
+      const first = page.getByLabel('IN · included');
+      const end = page.getByLabel('OUT · excluded');
+      const alert = page.getByRole('alert');
+      await first.fill(firstLabel);
+      await end.fill('00:01:00;01');
+      await end.press('Enter');
+      assert.match(await alert.innerText(), /^OUT:.*skipped/i);
+      assert.equal(await end.getAttribute('aria-invalid'), 'true');
+      assert.notEqual(await first.getAttribute('aria-invalid'), 'true');
+      assert.equal(await page.locator('#count').isVisible(), false);
+      await end.fill(validOut);
+      await end.press('Enter');
+      await expectText(page.locator('#count'), '1');
+      await expectText(page.locator('#out-tc'), validOut);
+      assert.equal(await alert.isVisible(), false);
+      assert.equal(await end.getAttribute('aria-invalid'), null);
     });
   });
 }
