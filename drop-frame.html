@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drop-frame edit ranges | ZoZoPeaK</title>
+<meta name="description" content="Convert 29.97 and 59.94 drop-frame editing ranges locally, without uploading footage.">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1220;color:#f5f7ff;font:1rem/1.55 system-ui}main{max-width:54rem;margin:2.4rem auto;padding:0 1rem 2rem}
+h1{font-size:clamp(2rem,6vw,3.1rem);line-height:1.08;margin:.25rem 0 .65rem}h2{font-size:1.2rem;margin:0 0 .75rem}p{margin:.45rem 0 .95rem}
+.eyebrow{color:#81e9d9;font-size:.8rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}.muted,small{color:#c2d1e9}
+form,section,details{padding:1.1rem;background:#141e33;border:1px solid #354561;border-radius:1rem;margin-top:1rem}
+.fields,.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}.points{margin-top:.95rem}
+label{display:block;font-weight:650}select,input,button{font:inherit;border-radius:.45rem;min-height:2.75rem;padding:.5rem .65rem}
+select,input{display:block;margin-top:.3rem;width:100%;background:#0c1220;color:#f5f7ff;border:1px solid #718ab0}input{font-family:ui-monospace,monospace}
+button{border:1px solid transparent;background:#81e9d9;color:#0c1220;font-weight:750;cursor:pointer}.secondary{background:#182941;color:#f5f7ff;border-color:#718ab0}
+button:hover{filter:brightness(1.12)}:focus-visible{outline:3px solid #ffbf7b;outline-offset:3px}.actions{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:.8rem}
+.error{color:#ffc1b5;margin:0}.status{margin:.7rem 0 0;min-height:1.55em}.metric{background:#10192a;border:1px solid #30425d;border-radius:.7rem;padding:.65rem .8rem}.metric span{display:block;font-size:.83rem;color:#c2d1e9}
+.metric output{font:700 clamp(1rem,3.5vw,1.4rem)/1.5 ui-monospace,monospace;color:#a3f5e7;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;margin:.7rem 0 0}caption{text-align:left;color:#c2d1e9;margin-bottom:.3rem}th,td{text-align:left;padding:.45rem .3rem;border-bottom:1px solid #354561}td{font-family:ui-monospace,monospace}summary{cursor:pointer;color:#a3f5e7;font-weight:700}
+@media(max-width:480px){main{margin:1.35rem auto}.fields{grid-template-columns:1fr}.metric{padding:.55rem}.metrics{gap:.45rem}td{font-size:.82rem}}
+</style>
+</head>
+<body>
+<main>
+<p class="eyebrow">ZoZoPeaK · Video tools</p>
+<h1>Drop-frame edit ranges</h1>
+<p class="muted">Convert between editing timecodes and frame indices. Find the exact length of an edit at broadcast rates. Works offline, with no uploads.</p>
+<form id="range" novalidate>
+<div class="fields">
+<label for="rate">Broadcast rate<select id="rate"><option value="29">29.97 DF · 30000/1001</option><option value="59">59.94 DF · 60000/1001</option></select></label>
+<label for="mode">Enter as<select id="mode"><option value="tc">Drop-frame timecodes</option><option value="frames">Frame indices</option></select></label>
+</div>
+<div class="fields points">
+<label for="first">IN · included<input id="first" aria-describedby="format" value="00:00:59;28" autocapitalize="off" spellcheck="false"></label>
+<label for="end">OUT · excluded<input id="end" aria-describedby="format" value="00:01:00;04" autocapitalize="off" spellcheck="false"></label>
+</div>
+<p id="format" class="muted">Use HH:MM:SS;FF. OUT is excluded; use 24:00:00;00 to end the day.</p>
+<div class="actions"><button type="submit">Calculate range</button><button type="button" id="example" class="secondary">Load minute-boundary example</button></div>
+</form>
+<section aria-labelledby="results">
+<h2 id="results">Range results</h2>
+<p id="error" class="error" role="alert" hidden></p>
+<div id="valid" aria-live="polite">
+<div class="metrics"><div class="metric"><span>Frames in range</span><output id="count"></output></div><div class="metric"><span>Elapsed seconds</span><output id="seconds"></output></div></div>
+<table><caption>Same endpoints in both formats</caption><thead><tr><th>Point</th><th>DF timecode</th><th>Frame index</th></tr></thead><tbody><tr><th scope="row">IN</th><td id="in-tc"></td><td id="in-frame"></td></tr><tr><th scope="row">OUT</th><td id="out-tc"></td><td id="out-frame"></td></tr></tbody></table>
+</div>
+</section>
+<details><summary>Why some timecodes are missing</summary><p>Drop-frame skips labels, not video. At the start of each minute except 00, 10, 20, 30, 40 and 50, 29.97 DF skips ;00 and ;01. At 59.94 DF it skips ;00 through ;03. Use 24:00:00;00 as OUT to include the final frame. This is an end boundary, not a frame label. Ranges cannot cross midnight. Elapsed seconds are rounded to six decimal places for display.</p></details>
+</main>
+<script id="drop-frame-core">
+'use strict';
+const DropFrame = (() => {
+  const formats = Object.freeze({29: Object.freeze({nominal:30, drop:2, numerator:30000}), 59: Object.freeze({nominal:60, drop:4, numerator:60000})});
+  function format(rate) {
+    if (!Object.hasOwn(formats, rate)) throw new RangeError('Select 29.97 DF or 59.94 DF.');
+    return formats[rate];
+  }
+  function size({nominal, drop}) { return nominal * 600 - drop * 9; }
+  const dayEndLabel = '24:00:00;00';
+  function dayEnd(rate) { return size(format(rate)) * 144; }
+  function lastIndex(rate) { return dayEnd(rate) - 1; }
+  function toFrame(rate, text) {
+    const {nominal, drop} = format(rate);
+    const m = /^(\d{2}):([0-5]\d):([0-5]\d);(\d{2})$/.exec(String(text).trim());
+    if (!m) throw new RangeError('Use HH:MM:SS;FF, with a semicolon before the frame number.');
+    const [h, min, s, f] = m.slice(1).map(Number);
+    if (h >= 24 || f >= nominal) throw new RangeError(`Hours must be 00–23 and the frame number 00–${nominal - 1}.`);
+    if (s === 0 && min % 10 !== 0 && f < drop) throw new RangeError(`That label is skipped. The minute starts at ;0${drop}.`);
+    const minutes = h * 60 + min;
+    return ((minutes * 60 + s) * nominal + f) - drop * (minutes - Math.floor(minutes / 10));
+  }
+  function parseIndex(rate, input, allowDayEnd = false) {
+    const raw = String(input).trim();
+    const limit = allowDayEnd ? dayEnd(rate) : lastIndex(rate);
+    if (!/^\d{1,8}$/.test(raw) || Number(raw) > limit) throw new RangeError(`Use a whole frame index from 0 to ${limit.toLocaleString('en-US')}.`);
+    return Number(raw);
+  }
+  function toTimecode(rate, input) {
+    const {nominal, drop} = format(rate);
+    const index = parseIndex(rate, input);
+    const tenMinutes = size(format(rate));
+    const groups = Math.floor(index / tenMinutes), remaining = index % tenMinutes;
+    const skippedMinutes = Math.max(0, Math.floor((remaining - drop) / (nominal * 60 - drop)));
+    const label = index + drop * (9 * groups + skippedMinutes);
+    const wholeSeconds = Math.floor(label / nominal);
+    const pad = n => String(n).padStart(2, '0');
+    return [Math.floor(wholeSeconds / 3600), Math.floor(wholeSeconds / 60) % 60, wholeSeconds % 60].map(pad).join(':') + ';' + pad(label % nominal);
+  }
+  function range(rate, mode, first, end) {
+    if (mode !== 'tc' && mode !== 'frames') throw new RangeError('Pick timecodes or frame indices.');
+    function endpoint(label, value) {
+      const isOut = label === 'OUT';
+      try {
+        if (mode === 'frames') return parseIndex(rate, value, isOut);
+        if (isOut && String(value).trim() === dayEndLabel) return dayEnd(rate);
+        return toFrame(rate, value);
+      } catch (error) { throw new RangeError(`${label}: ${error.message}`); }
+    }
+    const start = endpoint('IN', first), finish = endpoint('OUT', end);
+    if (finish < start) throw new RangeError('OUT must be at or after IN. Ranges across midnight are not supported.');
+    const frames = finish - start;
+    return {start, finish, startLabel:toTimecode(rate,start), endLabel:finish === dayEnd(rate) ? dayEndLabel : toTimecode(rate,finish), frames, seconds:frames * 1001 / format(rate).numerator};
+  }
+  return Object.freeze({toFrame,toTimecode,range,lastIndex});
+})();
+</script>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const rate = get('rate'), mode = get('mode'), first = get('first'), end = get('end');
+let currentMode = mode.value;
+const number = new Intl.NumberFormat('en-US');
+function render() {
+  const framesMode = mode.value === 'frames';
+  first.inputMode = end.inputMode = framesMode ? 'numeric' : 'text';
+  get('format').textContent = framesMode
+    ? `Use whole frame indices, starting from 0. OUT is excluded; use ${DropFrame.lastIndex(rate.value) + 1} to end the day.`
+    : 'Use HH:MM:SS;FF. OUT is excluded; use 24:00:00;00 to end the day.';
+  try {
+    const r = DropFrame.range(rate.value, mode.value, first.value, end.value);
+    for (const [id,value] of Object.entries({count:number.format(r.frames),seconds:r.seconds.toFixed(6),'in-tc':r.startLabel,'out-tc':r.endLabel,'in-frame':number.format(r.start),'out-frame':number.format(r.finish)})) get(id).textContent = value;
+    get('error').hidden = true; get('error').textContent = ''; get('valid').hidden = false;
+    first.removeAttribute('aria-invalid'); end.removeAttribute('aria-invalid');
+  } catch (error) {
+    get('valid').hidden = true; get('error').hidden = false; get('error').textContent = error.message;
+    first.setAttribute('aria-invalid', String(error.message.startsWith('IN:')));
+    end.setAttribute('aria-invalid', String(error.message.startsWith('OUT')));
+  }
+}
+mode.addEventListener('change', () => {
+  try {
+    const r = DropFrame.range(rate.value, currentMode, first.value, end.value);
+    [first.value, end.value] = mode.value === 'frames' ? [r.start, r.finish] : [r.startLabel, r.endLabel];
+  } catch { /* Keep the user's inputs if the previous range could not be converted. */ }
+  currentMode = mode.value; render();
+});
+rate.addEventListener('change', render);
+get('example').addEventListener('click', () => {
+  const [a,b] = rate.value === '29' ? ['00:00:59;28','00:01:00;04'] : ['00:00:59;58','00:01:00;06'];
+  [first.value,end.value] = mode.value === 'tc' ? [a,b] : [DropFrame.toFrame(rate.value,a),DropFrame.toFrame(rate.value,b)]; render();
+});
+get('range').addEventListener('submit', e => {e.preventDefault();render();});
+render();
+</script>
+</body>
+</html>
