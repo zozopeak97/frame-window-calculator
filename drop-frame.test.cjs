@@ -45,3 +45,28 @@ test('broadcast vectors and OUT-exclusive duration across dropped labels', () =>
   assert.equal(x.frames,4); assert.equal(x.seconds.toFixed(6),'0.066733');
   throws(()=>df.range('24','frames',0,20),'Select');
 });
+
+for (const [rate, lastLabel, dayFrames, duration] of [
+  ['29', '23:59:59;29', 2589408, '0.033367'],
+  ['59', '23:59:59;59', 5178816, '0.016683'],
+]) {
+  test(`${rate}: exclusive OUT at end of day includes the final frame`, () => {
+    const tc = df.range(rate, 'tc', lastLabel, '24:00:00;00');
+    const idx = df.range(rate, 'frames', dayFrames - 1, dayFrames);
+    assert.deepEqual(tc, idx);
+    assert.equal(tc.finish, dayFrames);
+    assert.equal(tc.endLabel, '24:00:00;00');
+    assert.equal(tc.frames, 1);
+    assert.equal(tc.seconds.toFixed(6), duration);
+    assert.equal(df.range(rate, 'tc', '00:00:00;00', '24:00:00;00').frames, dayFrames);
+  });
+  test(`${rate}: end-of-day boundary is valid for OUT only`, () => {
+    throws(() => df.range(rate, 'tc', '24:00:00;00', '24:00:00;00'), 'IN:');
+    throws(() => df.range(rate, 'frames', dayFrames, dayFrames), 'IN:');
+    throws(() => df.range(rate, 'tc', lastLabel, '24:00:00;01'), 'OUT:');
+    throws(() => df.range(rate, 'frames', dayFrames - 1, dayFrames + 1), 'OUT:');
+    throws(() => df.range(rate, 'tc', lastLabel, '00:00:00;00'), 'across midnight');
+    throws(() => df.toFrame(rate, '24:00:00;00'), 'Hours');
+    throws(() => df.toTimecode(rate, dayFrames), 'whole frame');
+  });
+}
