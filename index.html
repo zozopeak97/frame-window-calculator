@@ -13,12 +13,13 @@ label{display:grid;gap:.3rem} .eyebrow{color:#81e9d9;font-weight:700;letter-spac
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.8rem}
 input,button{font:inherit;border-radius:.4rem;min-height:2.8rem;padding:.45rem .65rem}input{background:#0c1220;color:inherit;border:1px solid #718ab0;width:100%}
 button{background:#81e9d9;color:#0c1220;border:0;font-weight:700;margin-top:1rem}button[type=button]{margin-top:0;background:#182941;color:#f5f7ff;border:1px solid #718ab0}.presets{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.8rem}.presets button:hover{color:#0c1220}button:hover{background:#b6fff0}
-:focus-visible{outline:3px solid #ffbf7b;outline-offset:3px}small{color:#c9d6ee}.error{color:#ffad9a}
+:focus-visible{outline:3px solid #ffbf7b;outline-offset:3px}small{color:#c9d6ee}a{color:#81e9d9}.error{color:#ffad9a}
 output{font-size:1.1rem;font-variant-numeric:tabular-nums}
 </style>
 <main>
 <p class="eyebrow">ZoZoPeaK · Video Tools</p><h1>Frame Window Calculator</h1>
 <p>Convert a range of video frames into elapsed seconds and non-drop-frame timecode. Nothing is uploaded.</p>
+<p>Editing a broadcast timeline? <a href="drop-frame.html">Open the 29.97 / 59.94 drop-frame range tool</a>.</p>
 <form id="calc">
 <div class="fields">
 <label>Frame rate (FPS)<input id="fps" value="30000/1001" required></label>
