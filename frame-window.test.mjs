@@ -32,3 +32,15 @@ test("decimal FPS is distinct from the exact broadcast fraction", () => {
   assert.equal(literal.seconds.toFixed(6), "60.060060");
   assert.equal(frameWindow("60000/1001", 0, 1800).seconds.toFixed(6), "30.030000");
 });
+
+
+test("field errors identify the first input that needs correction", () => {
+  for (const [fps, start, end, field] of [
+    ["30/0", "bad", "bad", "fps"],
+    [24, "bad", "bad", "start"],
+    [24, 10, "bad", "end"],
+    [24, 10, 9, "end"],
+  ]) {
+    assert.throws(() => frameWindow(fps, start, end), { name: "RangeError", field });
+  }
+});

@@ -15,10 +15,24 @@ function parseFrame(input) {
   return Number(raw);
 }
 
+function parseField(field, parse, value) {
+  try {
+    return parse(value);
+  } catch (error) {
+    if (error instanceof RangeError) error.field = field;
+    throw error;
+  }
+}
+
 export function frameWindow(fps, start, end) {
-  const { num, den, nominal } = parseFps(fps);
-  const first = parseFrame(start), last = parseFrame(end);
-  if (last < first) throw new RangeError("End frame must be at or after the start frame.");
+  const { num, den, nominal } = parseField("fps", parseFps, fps);
+  const first = parseField("start", parseFrame, start);
+  const last = parseField("end", parseFrame, end);
+  if (last < first) {
+    const error = new RangeError("End frame must be at or after the start frame.");
+    error.field = "end";
+    throw error;
+  }
   const frames = last - first;
   const nominalSeconds = Math.floor(frames / nominal);
   const parts = [

@@ -15,6 +15,7 @@ input,button{font:inherit;border-radius:.4rem;min-height:2.8rem;padding:.45rem .
 button{background:#81e9d9;color:#0c1220;border:0;font-weight:700;margin-top:1rem}button[type=button]{margin-top:0;background:#182941;color:#f5f7ff;border:1px solid #718ab0}.presets{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.8rem}.presets button:hover{color:#0c1220}button:hover{background:#b6fff0}
 :focus-visible{outline:3px solid #ffbf7b;outline-offset:3px}small{color:#c9d6ee}.error{color:#ffad9a}
 output{font-size:1.1rem;font-variant-numeric:tabular-nums}
+input[aria-invalid="true"]{border-color:#ffad9a}
 </style>
 <main>
 <p class="eyebrow">ZoZoPeaK · Video Tools</p><h1>Frame Window Calculator</h1>
@@ -43,15 +44,25 @@ output{font-size:1.1rem;font-variant-numeric:tabular-nums}
 import { frameWindow } from "./frame-window.mjs";
 const form = document.querySelector("#calc");
 const result = document.querySelector("#result");
-const value = id => document.getElementById(id).value;
+const labels = { fps: "Frame rate", start: "Start frame", end: "End frame" };
+const fields = Object.fromEntries(Object.keys(labels).map(id => [id, document.getElementById(id)]));
+const value = id => fields[id].value;
 function render(){
+  for (const field of Object.values(fields)) {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+  }
   try {
     const r = frameWindow(value("fps"), value("start"), value("end"));
     result.classList.remove("error");
     result.textContent = `${r.frames.toLocaleString("en-US")} frames · ${Number(r.seconds.toFixed(6))} s elapsed · ${r.nonDropFrame} (non-drop-frame)`;
   } catch (err) {
     result.classList.add("error");
-    result.textContent = err.message;
+    if (!Object.hasOwn(fields, err.field)) throw err;
+    fields[err.field].setAttribute("aria-invalid", "true");
+    fields[err.field].setAttribute("aria-describedby", "result");
+    const label = labels[err.field];
+    result.textContent = err.message.startsWith(label) ? err.message : `${label}: ${err.message}`;
   }
 }
 for (const preset of form.querySelectorAll("button[data-fps]")) {
